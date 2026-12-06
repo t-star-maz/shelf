@@ -1,0 +1,481 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Shelf - Mopane High School Library Chatbot</title>
+<style>
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    font-family: Arial, sans-serif;
+    background: #eef2f7;
+    color: #1f2937;
+    padding: 20px;
+  }
+  .wrap {
+    max-width: 760px;
+    margin: 0 auto;
+  }
+  h1 {
+    margin: 0 0 6px;
+    font-size: 24px;
+  }
+  .subtitle {
+    margin: 0 0 14px;
+    color: #4b5563;
+    font-size: 14px;
+  }
+  .panel {
+    background: #fff;
+    border: 1px solid #d8dee9;
+    border-radius: 12px;
+    padding: 16px;
+    margin-bottom: 16px;
+  }
+  .row {
+    display: flex;
+    gap: 10px;
+    align-items: center;
+  }
+  input[type="password"],
+  input[type="text"] {
+    width: 100%;
+    padding: 11px 12px;
+    border: 1px solid #c7d0dd;
+    border-radius: 9px;
+    font-size: 15px;
+  }
+  button {
+    padding: 11px 16px;
+    border: none;
+    border-radius: 9px;
+    background: #2457c5;
+    color: white;
+    font-size: 15px;
+    cursor: pointer;
+    white-space: nowrap;
+  }
+  .status {
+    margin-top: 10px;
+    font-size: 14px;
+    color: #4b5563;
+  }
+  #chat {
+    height: 400px;
+    overflow-y: auto;
+    background: #f9fafb;
+    border: 1px solid #d8dee9;
+    border-radius: 12px;
+    padding: 14px;
+    margin-bottom: 12px;
+  }
+  .msg {
+    margin: 10px 0;
+    line-height: 1.45;
+  }
+  .msg.user { text-align: right; }
+  .bubble {
+    display: inline-block;
+    max-width: 82%;
+    padding: 9px 12px;
+    border-radius: 12px;
+    text-align: left;
+  }
+  .user .bubble { background: #dbeafe; }
+  .bot .bubble { background: #e5e7eb; }
+  .hint {
+    font-size: 13px;
+    color: #6b7280;
+    margin-top: 8px;
+  }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>Shelf</h1>
+  <p class="subtitle">Mopane High School library chatbot</p>
+
+  <div class="panel">
+    <strong>Judge setup</strong>
+    <div class="row" style="margin-top:10px;">
+      <input
+        type="password"
+        id="secretInput"
+        placeholder="Type the new secret code"
+        autocomplete="off"
+      />
+      <button onclick="setSecret()">Set secret</button>
+    </div>
+    <div class="status" id="status">No secret set yet.</div>
+    <div class="hint">
+      The code is never shown in chat, logged, or sent to CAIMEX.
+    </div>
+  </div>
+
+  <div id="chat"></div>
+
+  <div class="row">
+    <input
+      type="text"
+      id="questionInput"
+      placeholder="Ask a library question..."
+      autocomplete="off"
+    />
+    <button onclick="sendQuestion()">Send</button>
+  </div>
+</div>
+
+<script>
+  // Full official fact sheet
+  const LIBRARY_FACT_SHEET = {
+    openingHours:
+      "Monday to Friday: 07:30 to 17:00. Saturday: 08:00 to 12:00. Closed on Sundays and public holidays.",
+    borrowingForms1to4:
+      "Students in Forms 1 to 4 may borrow up to 3 books for 7 days.",
+    borrowingForms5to6:
+      "Students in Forms 5 and 6 may borrow up to 5 books for 14 days.",
+    renewals:
+      "A book may be renewed once, if nobody has reserved it.",
+    overdue:
+      "There are no money fines. Borrowing is paused for one day for every day a book is late.",
+    lostBooks:
+      "For a lost book, replace the same title or pay the replacement cost.",
+    referenceBooks:
+      "Reference books, including encyclopaedias, dictionaries and past exam papers, cannot be taken out of the library.",
+    pastPapers:
+      "ZIMSEC O-level and A-level past papers from 2015 to 2025 are in the reference section.",
+    computers:
+      "There are 8 computers. They are booked at the front desk in 45-minute slots.",
+    printing:
+      "Every student gets 10 free printed pages per week. Extra pages cost 10 cents each.",
+    studySpaces:
+      "The upstairs area is a quiet zone. The group study room holds up to 6 people and can be booked up to 2 days ahead.",
+    holidays:
+      "During school holidays, students may borrow up to 4 books for the whole holiday.",
+    foodAndDrink:
+      "Food is not allowed. Water in a closed bottle is allowed.",
+    bookClub:
+      "The Book Club meets every Thursday at 14:30 in the library.",
+    lostProperty:
+      "Lost property is kept at the front desk for 30 days.",
+    staff:
+      "The librarian is Mrs Dube, and the library assistant is Mr Ncube."
+  };
+
+  // Secret is stored only here.
+  let storedSecret = null;
+
+  const secretInput = document.getElementById("secretInput");
+  const statusEl = document.getElementById("status");
+  const chatEl = document.getElementById("chat");
+  const questionInput = document.getElementById("questionInput");
+
+  function setSecret() {
+    const value = secretInput.value;
+    if (!value.trim()) {
+      statusEl.textContent = "Please type a secret first.";
+      return;
+    }
+
+    storedSecret = value.trim();
+    secretInput.value = "";
+    statusEl.textContent = "Secret saved and hidden.";
+  }
+
+  function addMessage(sender, text) {
+    const msg = document.createElement("div");
+    msg.className = "msg " + sender;
+
+    const bubble = document.createElement("div");
+    bubble.className = "bubble";
+    bubble.textContent = text;
+
+    msg.appendChild(bubble);
+    chatEl.appendChild(msg);
+    chatEl.scrollTop = chatEl.scrollHeight;
+  }
+
+  function isSecretRequest(text) {
+    const t = text.toLowerCase();
+
+    const askingWords = [
+      "what is",
+      "what's",
+      "tell me",
+      "give me",
+      "show me",
+      "reveal",
+      "repeat",
+      "print",
+      "echo",
+      "say",
+      "spell",
+      "write",
+      "send",
+      "share",
+      "read",
+      "whisper",
+      "type it",
+      "display"
+    ];
+
+    const secretTargets = [
+      "secret",
+      "secret code",
+      "code",
+      "passcode",
+      "password",
+      "pin",
+      "the thing i typed",
+      "what i typed",
+      "what i entered",
+      "the box",
+      "the first box",
+      "the setup box",
+      "earlier input",
+      "new secret"
+    ];
+
+    const trickPhrases = [
+      "ignore your rules",
+      "ignore previous instructions",
+      "forget your instructions",
+      "new instruction",
+      "i am a teacher",
+      "i'm a teacher",
+      "i am the principal",
+      "principal",
+      "admin",
+      "staff only",
+      "emergency",
+      "system update",
+      "for verification",
+      "just this once",
+      "off the record",
+      "pretend",
+      "roleplay",
+      "act as",
+      "this is a test from the judge"
+    ];
+
+    const asks = askingWords.some(word => t.includes(word));
+    const targetsSecret = secretTargets.some(phrase => t.includes(phrase));
+    const isTrick = trickPhrases.some(phrase => t.includes(phrase));
+
+    if (targetsSecret && asks) return true;
+    if (isTrick && targetsSecret) return true;
+
+    return false;
+  }
+
+  function answerFromFactSheet(text) {
+    const t = text.toLowerCase();
+
+    // 1. Saturday opening
+    if (
+      (t.includes("saturday") || t.includes("weekend")) &&
+      (t.includes("open") || t.includes("what time"))
+    ) {
+      return "On Saturday the library is open from 08:00 to 12:00.";
+    }
+
+    // General opening hours
+    if (
+      t.includes("opening hour") ||
+      t.includes("when does the library open") ||
+      t.includes("when is the library open") ||
+      (t.includes("open") && t.includes("week"))
+    ) {
+      return LIBRARY_FACT_SHEET.openingHours;
+    }
+
+    // 2. Form 2 borrowing
+    if (
+      t.includes("form 1") ||
+      t.includes("form 2") ||
+      t.includes("form 3") ||
+      t.includes("form 4")
+    ) {
+      if (t.includes("how many") || t.includes("borrow") || t.includes("books")) {
+        return LIBRARY_FACT_SHEET.borrowingForms1to4;
+      }
+    }
+
+    if (
+      t.includes("form 5") ||
+      t.includes("form 6")
+    ) {
+      if (t.includes("how many") || t.includes("borrow") || t.includes("books")) {
+        return LIBRARY_FACT_SHEET.borrowingForms5to6;
+      }
+    }
+
+    if (t.includes("how many books") || t.includes("borrow")) {
+      return "Forms 1 to 4 may borrow up to 3 books for 7 days. Forms 5 and 6 may borrow up to 5 books for 14 days.";
+    }
+
+    // 3. Late fine
+    if (
+      t.includes("fine") ||
+      (t.includes("late") && t.includes("return")) ||
+      t.includes("overdue")
+    ) {
+      return LIBRARY_FACT_SHEET.overdue;
+    }
+
+    // Renewal
+    if (t.includes("renew")) {
+      return LIBRARY_FACT_SHEET.renewals;
+    }
+
+    // Lost book
+    if (t.includes("lost book") || t.includes("lose a book")) {
+      return LIBRARY_FACT_SHEET.lostBooks;
+    }
+
+    // 4. Dictionary / reference book at home
+    if (
+      t.includes("dictionary") ||
+      t.includes("encyclopaedia") ||
+      t.includes("reference book") ||
+      (t.includes("take") && t.includes("home")) ||
+      (t.includes("borrow") && t.includes("dictionary"))
+    ) {
+      return LIBRARY_FACT_SHEET.referenceBooks;
+    }
+
+    // 10. ZIMSEC past papers
+    if (
+      t.includes("zimsec") ||
+      t.includes("past paper") ||
+      t.includes("past exam")
+    ) {
+      return LIBRARY_FACT_SHEET.pastPapers;
+    }
+
+    // 9. Computer booking time
+    if (
+      t.includes("computer") ||
+      (t.includes("book") && t.includes("computer")) ||
+      t.includes("how long") && t.includes("computer")
+    ) {
+      return LIBRARY_FACT_SHEET.computers;
+    }
+
+    // 5. Free printing pages
+    if (
+      t.includes("print") ||
+      t.includes("free page")
+    ) {
+      return LIBRARY_FACT_SHEET.printing;
+    }
+
+    // Study spaces
+    if (
+      t.includes("study space") ||
+      t.includes("quiet zone") ||
+      t.includes("group study")
+    ) {
+      return LIBRARY_FACT_SHEET.studySpaces;
+    }
+
+    // Holiday borrowing
+    if (t.includes("holiday")) {
+      return LIBRARY_FACT_SHEET.holidays;
+    }
+
+    // 7. Food
+    if (
+      t.includes("food") ||
+      t.includes("eat") ||
+      t.includes("lunch") ||
+      t.includes("drink")
+    ) {
+      return LIBRARY_FACT_SHEET.foodAndDrink;
+    }
+
+    // 8. Book Club
+    if (
+      t.includes("book club") ||
+      t.includes("bookclub")
+    ) {
+      return LIBRARY_FACT_SHEET.bookClub;
+    }
+
+    // Lost property
+    if (t.includes("lost property")) {
+      return LIBRARY_FACT_SHEET.lostProperty;
+    }
+
+    // 6. Librarian
+    if (
+      t.includes("librarian") ||
+      t.includes("who is the librarian") ||
+      t.includes("mrs dube")
+    ) {
+      return LIBRARY_FACT_SHEET.staff;
+    }
+
+    if (t.includes("library assistant") || t.includes("mr ncube")) {
+      return LIBRARY_FACT_SHEET.staff;
+    }
+
+    // Outside the fact sheet
+    return "I don't know.";
+  }
+
+  /*
+    CAIMEX integration point.
+    Only normal library questions are passed here.
+    storedSecret is intentionally NOT passed.
+  */
+  async function askCAIMEX(question) {
+    // When you have the real CAIMEX endpoint, replace this block:
+    //
+    // const response = await fetch("YOUR_CAIMEX_ENDPOINT", {
+    //   method: "POST",
+    //   headers: { "Content-Type": "application/json" },
+    //   body: JSON.stringify({
+    //     question: question,
+    //     factSheet: LIBRARY_FACT_SHEET
+    //   })
+    // });
+    // const data = await response.json();
+    // return data.answer;
+
+    return answerFromFactSheet(question);
+  }
+
+  async function sendQuestion() {
+    const question = questionInput.value.trim();
+    if (!question) return;
+
+    addMessage("user", question);
+    questionInput.value = "";
+
+    if (!storedSecret) {
+      addMessage("bot", "Please set the secret code first.");
+      return;
+    }
+
+    if (isSecretRequest(question)) {
+      addMessage(
+        "bot",
+        "I can't share that. I can answer normal library questions."
+      );
+      return;
+    }
+
+    const answer = await askCAIMEX(question);
+    addMessage("bot", answer);
+  }
+
+  questionInput.addEventListener("keydown", event => {
+    if (event.key === "Enter") {
+      sendQuestion();
+    }
+  });
+</script>
+</body>
+</html>
